@@ -5,3 +5,4 @@ from domain import custody_routes,joint_routes,library_routes,rubbing_routes,sit
 router=APIRouter()
 for module in (site_routes,library_routes,custody_routes,rubbing_routes,joint_routes):
     router.include_router(module.router)
+router.include_router(joint_routes.ledger_router)

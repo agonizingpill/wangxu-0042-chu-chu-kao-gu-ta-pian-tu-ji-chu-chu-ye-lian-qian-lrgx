@@ -26,9 +26,11 @@ def add(conn,data):
 
 
 def samples(conn,site):
+    # Every approved descriptor of the site belongs to the working reference
+    # tray; there is no cap so late approvals enlarge the same versioned ledger.
     return conn.execute(
         "SELECT ref,mark_group,strokes,roundness,spacing_mm,forks FROM known_mark_descriptors "
-        "WHERE site=%s ORDER BY ref LIMIT 180",(site,),
+        "WHERE site=%s ORDER BY ref",(site,),
     ).fetchall()
 
 

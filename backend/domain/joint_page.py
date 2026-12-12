@@ -34,13 +34,29 @@ def signature(conn,code,desk,institution,actor,note):
 
 
 def send(conn,row,body,actor):
+    code=row["code"]
+    # Idempotent resume after an interruption: replay returns the desk's own
+    # signature instead of creating a second one.
+    already=conn.execute(
+        "SELECT * FROM provenance_signatures WHERE dossier=%s AND desk='sender'",(code,),
+    ).fetchone()
+    if already is not None:
+        if already["note_ref"]!=body.note_ref or already["user_name"]!=actor:
+            raise DomainError(409,"Source desk signature already sealed with another note")
+        return already,False
     _,_,_,site=requirements(conn,row)
-    return signature(conn,row["code"],"sender",site["sending_museum"],actor,body.note_ref)
+    return signature(conn,code,"sender",site["sending_museum"],actor,body.note_ref),True
 
 
 def receive(conn,row,body,actor):
-    handover,original,projection,site=requirements(conn,row)
     code=row["code"]
+    existing=inspect(conn,code)
+    if existing is not None:
+        page=existing["page"]
+        if page["page_ref"]!=body.page_ref:
+            raise DomainError(409,"Joint provenance page already sealed with another page reference")
+        return existing,False
+    handover,original,projection,site=requirements(conn,row)
     author=conn.execute(
         "SELECT user_name FROM provenance_signatures WHERE dossier=%s AND desk='sender'",(code,),
     ).fetchone()
@@ -48,20 +64,33 @@ def receive(conn,row,body,actor):
         raise DomainError(409,"Receiving desk needs an earlier independent source desk signature")
     signature(conn,code,"receiver",site["receiving_museum"],actor,body.note_ref)
     conn.execute(
-        "INSERT INTO provenance_pages(dossier,page_ref,handover_ref,source_seal,descriptor_digest,finalized_by) "
-        "VALUES (%s,%s,%s,%s,%s,%s)",(code,body.page_ref,handover["ref"],original["source_seal"],
-                                      projection["training_digest"],actor),
+        "INSERT INTO provenance_pages(dossier,page_ref,handover_ref,source_seal,descriptor_digest,"
+        "descriptor_count,finalized_by) "
+        "VALUES (%s,%s,%s,%s,%s,%s,%s)",
+        (code,body.page_ref,handover["ref"],original["source_seal"],
+         projection["training_digest"],projection["reference_count"],actor),
     )
     conn.execute("UPDATE rubbing_dossiers SET state='signed' WHERE code=%s",(code,))
-    return inspect(conn,code)
+    return inspect(conn,code),True
 
 
 def inspect(conn,code):
     page=conn.execute("SELECT * FROM provenance_pages WHERE dossier=%s",(code,)).fetchone()
     if page is None:
-        raise DomainError(404,"Joint provenance page has not been countersigned")
+        return None
     signatures=conn.execute(
         "SELECT * FROM provenance_signatures WHERE dossier=%s ORDER BY CASE desk WHEN 'sender' THEN 0 ELSE 1 END",
         (code,),
     ).fetchall()
     return {"page":page,"signatures":signatures}
+
+
+def ledger(conn,digest):
+    """Pages sealed against one reference-tray version can be accepted together."""
+    pages=conn.execute(
+        "SELECT * FROM provenance_pages WHERE descriptor_digest=%s ORDER BY dossier",(digest,),
+    ).fetchall()
+    if not pages:
+        raise DomainError(404,"No joint provenance page uses that reference tray version")
+    return {"descriptor_digest":digest,"descriptor_count":pages[0]["descriptor_count"],
+            "page_count":len(pages),"pages":pages}

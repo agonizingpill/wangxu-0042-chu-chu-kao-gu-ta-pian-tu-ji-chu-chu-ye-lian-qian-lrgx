@@ -5,6 +5,7 @@ x-runtime: &runtime
   JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET using .env.example}
   REDIS_URL: redis://redis:6379/0
   SEED_DEMO: ${SEED_DEMO:-true}
+  WORKER_CONCURRENCY: ${WORKER_CONCURRENCY:-4}
   DEMO_ADMIN_PASSWORD: ${DEMO_ADMIN_PASSWORD:-admin-wangxu-demo}
   DEMO_OPERATOR_PASSWORD: ${DEMO_OPERATOR_PASSWORD:-operator-wangxu-demo}
   DEMO_VIEWER_PASSWORD: ${DEMO_VIEWER_PASSWORD:-viewer-wangxu-demo}

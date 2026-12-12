@@ -13,6 +13,12 @@ def submit(data: rubbing_catalog.RubbingInput,_user=Depends(allow("operator","ad
         return rubbing_catalog.submit(conn,data)
 
 
+@router.post("/{code}/retry",status_code=202)
+def retry(code: reg.Code,_user=Depends(allow("operator","admin"))):
+    with transaction() as conn:
+        return rubbing_catalog.retry(conn,code)
+
+
 @router.get("/{code}")
 def read(code: reg.Code,_user=Depends(allow())):
     with transaction() as conn:

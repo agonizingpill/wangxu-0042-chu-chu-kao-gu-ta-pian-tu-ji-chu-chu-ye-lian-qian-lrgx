@@ -7,12 +7,24 @@ def score(conn,code):
     dossier=rubbing_catalog.fetch(conn,code,write=True)
     if dossier["state"]!="classifying":
         raise DomainError(409,"Rubbing is no longer awaiting a graphic comparison")
+    # A verdict exists only for a dossier that left the classifying state, but
+    # guard anyway so retries never duplicate or overwrite signed-away evidence.
+    if conn.execute("SELECT 1 FROM provenance_predictions WHERE dossier=%s",(code,)).fetchone():
+        raise DomainError(409,"Graphic comparison evidence already recorded")
     rows=mark_library.samples(conn,dossier["site"])
     mark_library.require_classes(rows)
-    category,confidence,axes,digest=lda_projection.project(rows,dossier)
+    # Reference glyphs are original-size descriptors. Reduce the paper sample to
+    # original size with the cabinet magnification before comparing, so every
+    # enlargement of one seal yields the same point, class and confidence.
+    sample=dict(dossier)
+    sample["spacing_mm"]=dossier["spacing_mm"]/dossier["scale_factor"]
+    category,confidence,axes,digest=lda_projection.project(rows,sample)
     value=conn.execute(
-        "INSERT INTO provenance_predictions(dossier,predicted_group,confidence,axes,reference_count,training_digest) "
-        "VALUES (%s,%s,%s,%s,%s,%s) RETURNING *",(code,category,confidence,axes,len(rows),digest),
+        "INSERT INTO provenance_predictions(dossier,predicted_group,confidence,axes,reference_count,"
+        "training_digest,scale_factor,normalized_spacing_mm) "
+        "VALUES (%s,%s,%s,%s,%s,%s,%s,%s) RETURNING *",
+        (code,category,confidence,axes,len(rows),digest,
+         dossier["scale_factor"],sample["spacing_mm"]),
     ).fetchone()
     conn.execute("UPDATE rubbing_dossiers SET state='review' WHERE code=%s",(code,))
     return value
